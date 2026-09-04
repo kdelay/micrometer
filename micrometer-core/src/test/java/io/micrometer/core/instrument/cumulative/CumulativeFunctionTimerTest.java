@@ -15,13 +15,16 @@
  */
 package io.micrometer.core.instrument.cumulative;
 
+import io.micrometer.core.Issue;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.Tags;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
  * Tests for {@link CumulativeFunctionTimer}.
@@ -40,6 +43,45 @@ class CumulativeFunctionTimerTest {
         System.gc();
         assertThat(functionTimer.totalTime(TimeUnit.MILLISECONDS)).isEqualTo(1000d);
         assertThat(functionTimer.totalTime(TimeUnit.SECONDS)).isEqualTo(1d);
+    }
+
+    @Issue("#7916")
+    @Test
+    void countWhenCountFunctionThrowsShouldReturnLastValue() {
+        Meter.Id id = new Meter.Id("name", Tags.empty(), null, null, Meter.Type.TIMER);
+        AtomicBoolean fail = new AtomicBoolean();
+        CumulativeFunctionTimer<Object> functionTimer = new CumulativeFunctionTimer<>(id, new Object(), (o) -> {
+            if (fail.get()) {
+                throw new RuntimeException("boom");
+            }
+            return 1L;
+        }, (o) -> 1d, TimeUnit.SECONDS, TimeUnit.SECONDS);
+
+        assertThat(functionTimer.count()).isEqualTo(1d);
+
+        fail.set(true);
+        assertThatCode(functionTimer::count).doesNotThrowAnyException();
+        assertThat(functionTimer.count()).isEqualTo(1d);
+    }
+
+    @Issue("#7916")
+    @Test
+    void totalTimeWhenTotalTimeFunctionThrowsShouldReturnLastValue() {
+        Meter.Id id = new Meter.Id("name", Tags.empty(), null, null, Meter.Type.TIMER);
+        AtomicBoolean fail = new AtomicBoolean();
+        CumulativeFunctionTimer<Object> functionTimer = new CumulativeFunctionTimer<>(id, new Object(), (o) -> 1L,
+                (o) -> {
+                    if (fail.get()) {
+                        throw new RuntimeException("boom");
+                    }
+                    return 1d;
+                }, TimeUnit.SECONDS, TimeUnit.SECONDS);
+
+        assertThat(functionTimer.totalTime(TimeUnit.SECONDS)).isEqualTo(1d);
+
+        fail.set(true);
+        assertThatCode(() -> functionTimer.totalTime(TimeUnit.SECONDS)).doesNotThrowAnyException();
+        assertThat(functionTimer.totalTime(TimeUnit.MILLISECONDS)).isEqualTo(1000d);
     }
 
 }

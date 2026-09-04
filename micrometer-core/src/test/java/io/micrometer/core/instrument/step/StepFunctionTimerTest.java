@@ -24,8 +24,10 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -104,6 +106,44 @@ class StepFunctionTimerTest {
 
         assertThat(timer.count()).isEqualTo(2);
         assertThat(timer.totalTime(TimeUnit.SECONDS)).isEqualTo(150);
+    }
+
+    @Issue("#7916")
+    @Test
+    void countWhenCountFunctionThrowsShouldNotPropagate() {
+        AtomicBoolean fail = new AtomicBoolean();
+        StepFunctionTimer<Object> functionTimer = new StepFunctionTimer<>(mock(Meter.Id.class), clock, 1000L,
+                new Object(), (o) -> {
+                    if (fail.get()) {
+                        throw new RuntimeException("boom");
+                    }
+                    return 1L;
+                }, (o) -> 1d, TimeUnit.SECONDS, TimeUnit.SECONDS);
+        clock.add(Duration.ofSeconds(1));
+        assertThat(functionTimer.count()).isEqualTo(1d);
+
+        fail.set(true);
+        clock.add(Duration.ofSeconds(1));
+        assertThatCode(functionTimer::count).doesNotThrowAnyException();
+    }
+
+    @Issue("#7916")
+    @Test
+    void totalTimeWhenTotalTimeFunctionThrowsShouldNotPropagate() {
+        AtomicBoolean fail = new AtomicBoolean();
+        StepFunctionTimer<Object> functionTimer = new StepFunctionTimer<>(mock(Meter.Id.class), clock, 1000L,
+                new Object(), (o) -> 1L, (o) -> {
+                    if (fail.get()) {
+                        throw new RuntimeException("boom");
+                    }
+                    return 1d;
+                }, TimeUnit.SECONDS, TimeUnit.SECONDS);
+        clock.add(Duration.ofSeconds(1));
+        assertThat(functionTimer.totalTime(TimeUnit.SECONDS)).isEqualTo(1d);
+
+        fail.set(true);
+        clock.add(Duration.ofSeconds(1));
+        assertThatCode(() -> functionTimer.totalTime(TimeUnit.SECONDS)).doesNotThrowAnyException();
     }
 
 }

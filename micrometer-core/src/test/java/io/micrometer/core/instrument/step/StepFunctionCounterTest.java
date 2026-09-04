@@ -15,6 +15,7 @@
  */
 package io.micrometer.core.instrument.step;
 
+import io.micrometer.core.Issue;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.MockClock;
@@ -23,9 +24,11 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 class StepFunctionCounterTest {
 
@@ -81,6 +84,27 @@ class StepFunctionCounterTest {
         clock.add(config.step());
 
         assertThat(counter.count()).isEqualTo(3);
+    }
+
+    @Issue("#7916")
+    @Test
+    void countWhenValueFunctionThrowsShouldNotPropagate() {
+        AtomicBoolean fail = new AtomicBoolean();
+        AtomicInteger n = new AtomicInteger(1);
+        FunctionCounter counter = registry.more().counter("my.counter", Tags.empty(), n, (obj) -> {
+            if (fail.get()) {
+                throw new RuntimeException("boom");
+            }
+            return obj.doubleValue();
+        });
+
+        assertThat(counter.count()).isEqualTo(0);
+        clock.add(config.step());
+        assertThat(counter.count()).isEqualTo(1);
+
+        fail.set(true);
+        assertThatCode(counter::count).doesNotThrowAnyException();
+        assertThat(counter.count()).isEqualTo(1);
     }
 
 }
